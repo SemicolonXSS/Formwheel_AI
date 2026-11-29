@@ -1471,7 +1471,7 @@ function extractKey(text){
     /이름/.test(text)
   ){
 
-    return "개인정보";
+    return "이름";
 
   }
 
@@ -1652,9 +1652,7 @@ function searchKnowledge(text){
           text.includes(
             memory.key
           ) ||
-          text.includes(
-            memory.value
-          )
+          (memory.value.length >= 3 && text.includes(memory.value))
         );
 
       }
@@ -2354,11 +2352,12 @@ const memoryExport=document.createElement("button");memoryExport.textContent="�
 memoryExport.onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(ai.memories,null,2)],{type:"application/json"}));const link=document.createElement("a");link.href=url;link.download="formwheel-memories.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 const rulesNotice=document.createElement("p");rulesNotice.textContent="규칙 기반 대화입니다. 저장 기억을 인용하는 답변과 추측 답변은 다를 수 있습니다. 기억 목록에서 잘못된 내용을 수정하거나 내보낼 수 있습니다.";memoryList.before(rulesNotice);
 const localImport=document.createElement("button");localImport.textContent="이 기기의 이전 기억 가져오기";memoryList.before(localImport);
-localImport.onclick=async()=>{try{const old=JSON.parse(localStorage.getItem("formwheel_ai_save_v3")||"null");if(!old)return alert("이 기기에 이전 기억이 없습니다.");ai=mergeAiState(ai,old);normalizeAI();renderAll();await saveAI();}catch{alert("이전 기억을 불러오지 못했습니다.");}};
+localImport.onclick=async()=>{try{const old=JSON.parse(localStorage.getItem("formwheel_ai_save_v3")||"null");if(!old)return alert("이 기기에 이전 기억이 없습니다.");if(!confirm("이 기기의 이전 기억을 현재 계정에 합칠까요? 공용 기기라면 취소하세요."))return;ai=mergeAiState(ai,old);normalizeAI();renderAll();await saveAI();}catch{alert("이전 기억을 불러오지 못했습니다.");}};
 const scopeNotice=document.createElement("p");scopeNotice.textContent="새 기억은 인증 UID별 경로에 저장됩니다. 기존 공용 서버 기억은 자동으로 가져오지 않습니다. 서버의 사용자별 접근 규칙 검증은 아직 필요합니다.";memoryList.before(scopeNotice);
 memoryList.addEventListener("click",async event=>{
  const button=event.target.closest("[data-edit-memory]");if(!button)return;
  const memory=ai.memories.find(m=>m.id===button.dataset.editMemory);if(!memory)return;
+ if(sendButton.disabled)return;
  const value=prompt("기억 내용을 수정하세요",memory.value);if(value===null||!value.trim())return;
  memory.value=value.trim().slice(0,2000);memory.source="사용자 수정";memory.updatedAt=Date.now();renderAll();await saveAI();
 });
@@ -2426,7 +2425,9 @@ confirmReset.addEventListener(
   "click",
   async () => {
 
-    if(sendButton.disabled)return;
+    if(sendButton.disabled||confirmReset.disabled)return;
+    confirmReset.disabled=true;sendButton.disabled=true;input.disabled=true;
+    try {
     ai =
       clone(defaultAI);
 
@@ -2473,8 +2474,7 @@ confirmReset.addEventListener(
     renderAll();
 
     await saveAI();
-
-    input.focus();
+    } catch(error){console.error("AI reset error",error);statusEl.textContent="초기화 중 오류가 발생했습니다.";} finally {confirmReset.disabled=false;sendButton.disabled=false;input.disabled=false;input.focus();}
 
   }
 );

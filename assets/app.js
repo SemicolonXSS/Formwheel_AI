@@ -1985,6 +1985,8 @@ async function handleSend(){
 
   if(text.length > 500){
 
+    statusEl.textContent = '메시지는 500자 이하로 입력해 주세요.';
+    input.focus();
     return;
 
   }

@@ -444,7 +444,7 @@ function mergeAiState(current,incoming){
  }result.memories=[...memories.values()].slice(-300);
  const messages=new Map();for(const item of [...(current.messages||[]),...(incoming.messages||[])])messages.set(item.id||[item.time,item.type,item.text].join(":"),item);
  result.messages=[...messages.values()].sort((a,b)=>a.time-b.time).slice(-150);
- result.learnedWords=[...new Set([...(current.learnedWords||[]),...(incoming.learnedWords||[])])];result.xp=Math.max(Number(current.xp)||0,Number(incoming.xp)||0);result.chatCount=Math.max(Number(current.chatCount)||0,Number(incoming.chatCount)||0);
+ result.learnedWords=[...new Set([...(current.learnedWords||[]),...(incoming.learnedWords||[])])].slice(-2000);result.xp=Math.max(Number(current.xp)||0,Number(incoming.xp)||0);result.chatCount=Math.max(Number(current.chatCount)||0,Number(incoming.chatCount)||0);
  return result;
 }
 async function saveFirebase(){
@@ -467,7 +467,7 @@ async function saveFirebase(){
     const result=await firebaseDatabase.runTransaction(ref,current=>mergeAiState(current,pending),{applyLocally:false});
     if(result.committed){ai=mergeAiState(ai,result.snapshot.val());saveLocal();}
 
-    return true;
+    return result.committed;
 
   }catch(error){
 
@@ -653,11 +653,15 @@ function normalizeAI(){
     ai.lastReplies = [];
   }
 
-  if(typeof ai.xp !== "number"){
+  ai.memories=ai.memories.filter(m=>m&&typeof m.id==="string"&&typeof m.key==="string"&&typeof m.value==="string").slice(-300);
+  ai.messages=ai.messages.filter(m=>m&&typeof m.text==="string").slice(-150);
+  ai.learnedWords=ai.learnedWords.filter(w=>typeof w==="string").slice(-2000);
+  ai.learningLog=ai.learningLog.filter(m=>m&&typeof m.text==="string").slice(0,50);
+  if(!Number.isFinite(ai.xp)||ai.xp<0){
     ai.xp = 0;
   }
 
-  if(typeof ai.chatCount !== "number"){
+  if(!Number.isFinite(ai.chatCount)||ai.chatCount<0){
     ai.chatCount = 0;
   }
 
@@ -705,7 +709,7 @@ function addMessage(
   }
 
   const message = {
-    id:crypto.randomUUID(),
+    id:globalThis.crypto?.randomUUID?.()||Date.now().toString(36)+Math.random().toString(36).slice(2),
     type,
 
     text:clean,
@@ -2209,8 +2213,11 @@ function renderMemory(){
 
   }
 
+  const query=memorySearch.value.trim().toLowerCase();
+  const visible=ai.memories.filter(m=>[m.key,m.value,m.source].some(v=>String(v||"").toLowerCase().includes(query)));
+  if(!visible.length){memoryList.textContent="검색 결과가 없습니다.";return;}
   memoryList.innerHTML =
-    ai.memories
+    visible
       .slice()
       .reverse()
       .map(
@@ -2326,7 +2333,7 @@ input.addEventListener(
   event => {
 
     if(
-      event.key === "Enter" &&
+      !event.isComposing && event.keyCode !== 229 && event.key === "Enter" &&
       !event.shiftKey
     ){
 
@@ -2344,6 +2351,7 @@ input.addEventListener(
   기억 삭제
 */
 
+const memorySearch=document.createElement("input");memorySearch.type="search";memorySearch.placeholder="기억 검색";memorySearch.setAttribute("aria-label","기억 검색");memoryList.before(memorySearch);memorySearch.addEventListener("input",renderMemory);
 const memoryExport=document.createElement("button");memoryExport.textContent="기억 JSON 내보내기";memoryList.before(memoryExport);
 memoryExport.onclick=()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(ai.memories,null,2)],{type:"application/json"}));const link=document.createElement("a");link.href=url;link.download="formwheel-memories.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);};
 const rulesNotice=document.createElement("p");rulesNotice.textContent="규칙 기반 대화입니다. 저장 기억을 인용하는 답변과 추측 답변은 다를 수 있습니다. 기억 목록에서 잘못된 내용을 수정하거나 내보낼 수 있습니다.";memoryList.before(rulesNotice);

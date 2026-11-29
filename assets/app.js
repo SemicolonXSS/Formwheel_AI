@@ -349,6 +349,7 @@ function saveLocal(){
       LOCAL_KEY,
       JSON.stringify(ai)
     );
+    return true;
 
   }catch(error){
 
@@ -356,6 +357,7 @@ function saveLocal(){
       "LocalStorage 저장 실패:",
       error
     );
+    return false;
 
   }
 
@@ -436,15 +438,16 @@ function loadLocal(){
 ================================================= */
 
 function mergeAiState(current,incoming){
+ const list=v=>Array.isArray(v)?v.filter(x=>x!=null):[]; incoming=incoming&&typeof incoming==='object'?incoming:{};
  if(!current)return clone(incoming);
  const result={...current,...incoming},deleted={...(current.deletedMemoryIds||{}),...(incoming.deletedMemoryIds||{})};
  result.deletedMemoryIds=deleted;
- const memories=new Map();for(const item of [...(current.memories||[]),...(incoming.memories||[])]){
-  if(deleted[item.id])continue;const previous=memories.get(item.id);if(!previous||Number(item.updatedAt||0)>=Number(previous.updatedAt||0))memories.set(item.id,item);
+ const memories=new Map();for(const item of [...list(current.memories),...list(incoming.memories)]){
+  if(typeof item.id!=='string'||typeof item.key!=='string'||typeof item.value!=='string'||Object.hasOwn(deleted,item.id))continue;const previous=memories.get(item.id);if(!previous||Number(item.updatedAt||0)>=Number(previous.updatedAt||0))memories.set(item.id,item);
  }result.memories=[...memories.values()].slice(-300);
- const messages=new Map();for(const item of [...(current.messages||[]),...(incoming.messages||[])])messages.set(item.id||[item.time,item.type,item.text].join(":"),item);
+ const messages=new Map();for(const item of [...list(current.messages),...list(incoming.messages)])if(typeof item.text==='string')messages.set(item.id||[item.time,item.type,item.text].join(":"),item);
  result.messages=[...messages.values()].sort((a,b)=>a.time-b.time).slice(-150);
- result.learnedWords=[...new Set([...(current.learnedWords||[]),...(incoming.learnedWords||[])])].slice(-2000);result.xp=Math.max(Number(current.xp)||0,Number(incoming.xp)||0);result.chatCount=Math.max(Number(current.chatCount)||0,Number(incoming.chatCount)||0);
+ result.learnedWords=[...new Set([...list(current.learnedWords),...list(incoming.learnedWords)].filter(w=>typeof w==='string'))].slice(-2000);result.xp=Math.max(Number(current.xp)||0,Number(incoming.xp)||0);result.chatCount=Math.max(Number(current.chatCount)||0,Number(incoming.chatCount)||0);
  return result;
 }
 async function saveFirebase(){
@@ -534,7 +537,7 @@ async function loadFirebase(){
 
 async function saveAI(){
 
-  saveLocal();
+  const localSaved=saveLocal();
 
   const firebaseSaved =
     await saveFirebase();
@@ -547,12 +550,12 @@ async function saveAI(){
   }else if(firebaseReady){
 
     statusEl.textContent =
-      "🟡 Firebase 저장 실패 · 로컬에 저장됨";
+      localSaved?"🟡 Firebase 저장 실패 · 로컬에 저장됨":"🔴 서버와 로컬 저장 모두 실패";
 
   }else{
 
     statusEl.textContent =
-      "🔵 로컬 저장 모드로 작동 중";
+      localSaved?"🔵 로컬 저장 모드로 작동 중":"🔴 로컬 저장 실패";
 
   }
 
@@ -570,6 +573,7 @@ async function initializeAI(){
 
   const firebaseData =
     await loadFirebase();
+  const localLoaded=loadLocal();
 
   if(firebaseData){
 
@@ -577,7 +581,7 @@ async function initializeAI(){
 
       ...clone(defaultAI),
 
-      ...firebaseData
+      ...(localLoaded?mergeAiState(firebaseData,ai):firebaseData)
 
     };
 
@@ -590,8 +594,7 @@ async function initializeAI(){
 
   }else{
 
-    const localLoaded =
-      loadLocal();
+
 
     if(localLoaded){
 
@@ -1676,6 +1679,8 @@ function generateReply(text){
     기억 질문
   */
 
+  const direct=parseMemoryInstruction(text);
+  if(direct)return direct;
   const memoryAnswer =
     answerMemoryQuestion(text);
 
@@ -1690,14 +1695,7 @@ function generateReply(text){
     직접 기억 명령
   */
 
-  const memoryInstruction =
-    parseMemoryInstruction(text);
 
-  if(memoryInstruction){
-
-    return memoryInstruction;
-
-  }
 
 
   /*
@@ -1996,6 +1994,7 @@ async function handleSend(){
   }
 
   sendButton.disabled = true;
+  confirmReset.disabled=true;
 
   input.disabled = true;
 
@@ -2042,8 +2041,7 @@ async function handleSend(){
       자연어 학습
     */
 
-    const learning =
-      learnFromSentence(text);
+    const learning = /^기억해줘\s*[:：]/i.test(text)||/[?？]$/.test(text)?{learned:false,xp:0}:learnFromSentence(text);
 
     if(learning.learned){
 
@@ -2127,7 +2125,7 @@ async function handleSend(){
   }finally{
 
     sendButton.disabled = false;
-
+    confirmReset.disabled=false;
     input.disabled = false;
 
     input.focus();
@@ -2428,6 +2426,7 @@ confirmReset.addEventListener(
   "click",
   async () => {
 
+    if(sendButton.disabled)return;
     ai =
       clone(defaultAI);
 
